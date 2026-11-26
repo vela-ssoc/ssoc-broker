@@ -14,6 +14,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/robfig/cron/v3"
 	"github.com/vela-ssoc/ssoc-broker/agentask"
+	"github.com/vela-ssoc/ssoc-broker/appv3/lifestage"
 	"github.com/vela-ssoc/ssoc-broker/appv3/restapi"
 	"github.com/vela-ssoc/ssoc-broker/appv3/service"
 	"github.com/vela-ssoc/ssoc-broker/appv3/shipx"
@@ -24,6 +25,7 @@ import (
 	"github.com/vela-ssoc/ssoc-broker/muxtunnel/muxacct"
 	"github.com/vela-ssoc/ssoc-common-mb/bininfo"
 	"github.com/vela-ssoc/ssoc-common-mb/crontab"
+	"github.com/vela-ssoc/ssoc-common-mb/dal/gridfs"
 	"github.com/vela-ssoc/ssoc-common-mb/dal/query"
 	"github.com/vela-ssoc/ssoc-common-mb/datalayer/polydb"
 	"github.com/vela-ssoc/ssoc-common-mb/datalayer/repository"
@@ -31,6 +33,7 @@ import (
 	"github.com/vela-ssoc/ssoc-common-mb/dbconn"
 	"github.com/vela-ssoc/ssoc-common-mb/gopool"
 	"github.com/vela-ssoc/ssoc-common-mb/httpship"
+	"github.com/vela-ssoc/ssoc-common-mb/lifecycle"
 	"github.com/vela-ssoc/ssoc-common-mb/muxproto"
 	"github.com/vela-ssoc/ssoc-common-mb/tlscert"
 	"github.com/vela-ssoc/ssoc-common-mb/validation"
@@ -108,6 +111,7 @@ func Exec(ctx context.Context, boot config.BootConfig) error {
 	}
 	defer closeMDB(mgo)
 	log.Info("MongoDB 数据库连接成功")
+	life := lifecycle.NewManager(log)
 
 	gormLog := dbconn.NewGormLog(logHandler, gormlog.Config{LogLevel: gormlog.Info})
 	rdb, err := dbconn.OpenRDB(dbcfg.DSN, &gorm.Config{Logger: gormLog})
@@ -165,6 +169,7 @@ func Exec(ctx context.Context, boot config.BootConfig) error {
 	wsu := &websocket.Upgrader{
 		CheckOrigin: func(*http.Request) bool { return true },
 	}
+	gfs := gridfs.NewCache(qry, "resources/gridfs")
 
 	route := shipx.RouteGroup{
 		ExposeV1: shipx.RouteEndpoint{
@@ -200,6 +205,7 @@ func Exec(ctx context.Context, boot config.BootConfig) error {
 		gontainer.NewService(mux),
 		gontainer.NewService(wsu),
 		gontainer.NewService(hub),
+		gontainer.NewService(gfs),
 		gontainer.NewService(boot),
 		gontainer.NewService(cfg),
 		gontainer.NewService(crond),
@@ -210,12 +216,16 @@ func Exec(ctx context.Context, boot config.BootConfig) error {
 
 		gontainer.NewFactory(service.NewAgentAudit),
 		gontainer.NewFactory(restapi.NewAgentAudit),
+		gontainer.NewFactory(service.NewAgentHealth),
+		gontainer.NewFactory(restapi.NewAgentHealth),
 		gontainer.NewFactory(service.NewAgentCollect),
 		gontainer.NewFactory(restapi.NewAgentCollect),
 		gontainer.NewFactory(restapi.NewAgentReverseProxy),
 		gontainer.NewFactory(service.NewAgentStream),
 		gontainer.NewFactory(restapi.NewAgentStream),
 		gontainer.NewFactory(restapi.NewAgentTask),
+		gontainer.NewFactory(service.NewBPF),
+		gontainer.NewFactory(restapi.NewBPF),
 		gontainer.NewFactory(restapi.NewItself),
 		gontainer.NewFactory(restapi.NewItselfCrontab),
 		gontainer.NewFactory(restapi.NewItselfExit),
@@ -234,6 +244,8 @@ func Exec(ctx context.Context, boot config.BootConfig) error {
 		gontainer.NewFactory(restapi.NewReverseProxy),
 		gontainer.NewFactory(restapi.NewSystemProcess),
 		gontainer.NewFactory(restapi.NewSystemPTY),
+		gontainer.NewFactory(service.NewThirdFile),
+		gontainer.NewFactory(restapi.NewThirdFile),
 		gontainer.NewService(restapi.NewWebDAV("/")),
 		gontainer.NewFactory(service.NewZipArchive),
 		gontainer.NewFactory(restapi.NewZipArchive),
@@ -242,6 +254,9 @@ func Exec(ctx context.Context, boot config.BootConfig) error {
 		gontainer.NewFactory(victoria.NewPsutil),
 		gontainer.NewFactory(cronfunc.NewVMetric),
 
+		gontainer.NewFactory(lifestage.NewAgentStatus),
+
+		gontainer.NewEntrypoint(life.Append),
 		gontainer.NewEntrypoint(crond.AddJobs),
 		gontainer.NewEntrypoint(route.RegisterRoutes),
 	}
@@ -251,6 +266,9 @@ func Exec(ctx context.Context, boot config.BootConfig) error {
 		return err
 	}
 	log.Info("依赖注入执行完毕")
+	if err1 := life.OnStart(ctx); err1 != nil {
+		log.Info("life on start 执行出错", "err", err1)
+	}
 
 	cfgsrv := cfg.Server
 	srv := &http.Server{
@@ -268,6 +286,7 @@ func Exec(ctx context.Context, boot config.BootConfig) error {
 
 	log.Error("程序运行结束", "err", err)
 	_ = srv.Close()
+	_ = life.OnClose(ctx)
 
 	return err
 }
