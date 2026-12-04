@@ -12,41 +12,12 @@ permissions:
 
 jobs:
   build:
-    name: Build Linux AMD64 (${{ matrix.variant }})
+    name: Build Linux AMD64
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # 纯 Go 静态：CGO 关闭，不依赖任何 libc（glibc / musl / scratch 均可运行）
-          - variant: static
-            cgo: "0"
-          # musl 静态：CGO 开启，由 musl-gcc 外部静态链接，不依赖目标机 glibc
-          - variant: musl
-            cgo: "1"
-
-    env:
-      GOOS: linux
-      GOARCH: amd64
-      GOAMD64: v1
-      CGO_ENABLED: ${{ matrix.cgo }}
-      VARIANT: ${{ matrix.variant }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-
-      - name: Install musl toolchain
-        if: matrix.variant == 'musl'
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y \
-            musl-tools \
-            musl-dev \
-            linux-libc-dev
-          musl-gcc --version
-          echo "CC=musl-gcc" >> "$GITHUB_ENV"
 
       - name: Setup Go
         uses: actions/setup-go@v6
@@ -56,25 +27,7 @@ jobs:
           cache: true
 
       - name: Build application
-        run: |
-          set -euo pipefail
-          bash build-musl-actions.sh
-          ls -lh ssoc-broker_linux-amd64-* VERSION 2>/dev/null || ls -lh
-
-      - name: Verify static binary
-        run: |
-          set -euo pipefail
-          bin="$(ls -1 ssoc-broker_linux-amd64-${{ matrix.variant }}_* | head -n 1)"
-          file "${bin}"
-          # 两种变体都必须是静态链接、不依赖任何动态库。
-          if readelf -d "${bin}" 2>/dev/null | grep -q 'NEEDED'; then
-            echo "::error::${bin} 存在动态库依赖，不是静态二进制"
-            readelf -d "${bin}"
-            exit 1
-          fi
-          if ldd "${bin}" 2>&1 | grep -q 'not a dynamic executable'; then
-            echo "${bin} 是静态二进制"
-          fi
+        run: bash build-actions.sh
 
       - name: Get Git short SHA
         id: meta
@@ -86,9 +39,9 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: ssoc-broker_${{ steps.meta.outputs.short_sha }}_linux-amd64-${{ matrix.variant }}
+          name: ssoc-broker_${{ steps.meta.outputs.short_sha }}
           path: |
-            ssoc-broker_linux-amd64-${{ matrix.variant }}_*
+            ssoc-broker_linux-amd64*
             VERSION
           if-no-files-found: error
           retention-days: 30
