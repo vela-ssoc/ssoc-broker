@@ -52,12 +52,14 @@ jobs:
           PREFIX="/usr/local/musl"
 
           wget -q "https://www.tcpdump.org/release/libpcap-${LIBPCAP_VERSION}.tar.gz"
+
           tar -xzf "libpcap-${LIBPCAP_VERSION}.tar.gz"
           cd "libpcap-${LIBPCAP_VERSION}"
 
           export CC=musl-gcc
           export CFLAGS="-O2 -march=x86-64 -mtune=generic -mno-bmi -mno-bmi2 -I/usr/include/x86_64-linux-gnu"
 
+          ac_cv_func_snprintf=yes \
           ./configure \
             --host=x86_64-linux-musl \
             --prefix="${PREFIX}" \
