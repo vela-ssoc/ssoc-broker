@@ -18,6 +18,7 @@
 
 ssoc-broker*
 vela-broker*
+VERSION
 
 .crash
 .crash.txt

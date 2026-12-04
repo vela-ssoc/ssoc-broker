@@ -5,8 +5,8 @@ go 1.27.0
 require (
 	github.com/NVIDIA/gontainer/v2 v2.6.0
 	github.com/VictoriaMetrics/metrics v1.45.0
-	github.com/google/gopacket v1.1.19
 	github.com/gorilla/websocket v1.5.3
+	github.com/pgaskin/go-pcapfilter v1.1.0
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/shirou/gopsutil/v4 v4.26.11

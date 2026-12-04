@@ -3,10 +3,8 @@ package service
 import (
 	"context"
 	"log/slog"
-	"math"
 
-	"github.com/google/gopacket/layers"
-	"github.com/google/gopacket/pcap"
+	"github.com/pgaskin/go-pcapfilter"
 )
 
 type BPF struct {
@@ -17,18 +15,13 @@ func NewBPF(log *slog.Logger) *BPF {
 	return &BPF{log: log}
 }
 
-func (b *BPF) Compile(_ context.Context, expr string) ([]pcap.BPFInstruction, error) {
-	link, length := layers.LinkTypeEthernet, math.MaxUint16
-	args := []any{"expr", expr, "link_type", link}
-	fts, err := pcap.CompileBPFFilter(link, length, expr)
+func (b *BPF) Compile(_ context.Context, expr string) ([]pcapfilter.RawInstruction, error) {
+	opts := &pcapfilter.Options{LinkType: pcapfilter.DLT_EN10MB, Optimize: true}
+	prg, err := pcapfilter.Compile(expr, opts)
 	if err != nil {
-		args = append(args, "err", err)
-		b.log.Error("编译 BPF 出错", args...)
 		return nil, err
 	}
+	ins := prg.Instructions()
 
-	args = append(args, "instructions", fts)
-	b.log.Debug("编译 BPF 成功", args...)
-
-	return fts, nil
+	return ins, nil
 }
