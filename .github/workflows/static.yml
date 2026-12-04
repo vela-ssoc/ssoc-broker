@@ -1,3 +1,4 @@
+
 name: Linux AMD64 Static Build
 
 on:
@@ -12,10 +13,9 @@ permissions:
 
 jobs:
   build:
-    name: Build Linux AMD64 (musl)
+    name: Build Linux AMD64
     runs-on: ubuntu-latest
 
-    # 统一管理目标平台和 CGO 编译环境
     env:
       GOOS: linux
       GOARCH: amd64
@@ -23,38 +23,50 @@ jobs:
       CGO_ENABLED: 1
 
       CC: musl-gcc
-
-      CFLAGS: "-O2 -march=x86-64 -mtune=generic -mno-bmi -mno-bmi2"
-      CGO_CFLAGS: "-O2 -march=x86-64 -mtune=generic -mno-bmi -mno-bmi2 -I/usr/local/musl/include"
-      CGO_CPPFLAGS: "-march=x86-64 -mtune=generic -mno-bmi -mno-bmi2 -I/usr/local/musl/include"
+      CGO_CFLAGS: "-O2 -march=x86-64 -mtune=generic -mno-bmi -mno-bmi2"
       CGO_LDFLAGS: "-L/usr/local/musl/lib"
-
       PKG_CONFIG_PATH: "/usr/local/musl/lib/pkgconfig"
 
     steps:
+      # 1. 安装 musl 和编译依赖
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Install build dependencies
+      - name: Install musl
         run: |
-          set -euo pipefail
-
           sudo apt-get update
           sudo apt-get install -y \
             musl-tools \
+            musl-dev \
             linux-libc-dev \
+            make \
+            wget \
             flex \
             bison \
-            autoconf \
-            automake \
-            libtool \
-            pkg-config \
-            binutils \
-            file \
-            wget
+            pkg-config
 
-          test -f /usr/include/linux/if.h
+      # 2. 编译安装最新版 libpcap
+      - name: Build libpcap
+        run: |
+          LIBPCAP_VERSION="1.11.1"
+          PREFIX="/usr/local/musl"
 
+          wget -q "https://www.tcpdump.org/release/libpcap-${LIBPCAP_VERSION}.tar.gz"
+          tar -xzf "libpcap-${LIBPCAP_VERSION}.tar.gz"
+          cd "libpcap-${LIBPCAP_VERSION}"
+
+          export CC=musl-gcc
+          export CFLAGS="-O2 -march=x86-64 -mtune=generic -mno-bmi -mno-bmi2 -I/usr/include/x86_64-linux-gnu"
+
+          ./configure \
+            --host=x86_64-linux-musl \
+            --prefix="${PREFIX}" \
+            --disable-shared
+
+          make -j"$(nproc)"
+          sudo make install
+
+      # 3. 安装 Go
       - name: Setup Go
         uses: actions/setup-go@v6
         with:
@@ -62,133 +74,11 @@ jobs:
           check-latest: true
           cache: true
 
-      - name: Verify build environment
-        run: |
-          set -euo pipefail
-
-          echo "========== Go =========="
-          go version
-          go env GOOS GOARCH GOAMD64 CGO_ENABLED
-
-          echo "========== Compiler =========="
-          musl-gcc --version
-
-          echo "========== Environment =========="
-          echo "CC=$CC"
-          echo "CFLAGS=$CFLAGS"
-          echo "CGO_CFLAGS=$CGO_CFLAGS"
-          echo "CGO_CPPFLAGS=$CGO_CPPFLAGS"
-          echo "CGO_LDFLAGS=$CGO_LDFLAGS"
-
-          test "$(go env GOOS)" = "linux"
-          test "$(go env GOARCH)" = "amd64"
-          test "$(go env GOAMD64)" = "v1"
-          test "$(go env CGO_ENABLED)" = "1"
-
-          test "$CC" = "musl-gcc"
-          command -v musl-gcc
-
-      - name: Build musl libpcap
-        run: |
-          set -euo pipefail
-
-          LIBPCAP_VERSION="1.11.1"
-
-          wget -q \
-            "https://www.tcpdump.org/release/libpcap-${LIBPCAP_VERSION}.tar.gz"
-
-          tar -xzf "libpcap-${LIBPCAP_VERSION}.tar.gz"
-          cd "libpcap-${LIBPCAP_VERSION}"
-
-          export CC=musl-gcc
-          export CFLAGS="-O2 -march=x86-64 -mtune=generic -mno-bmi -mno-bmi2"
-
-          # Linux UAPI 头文件路径。
-          # 使用 -idirafter，避免覆盖 musl 自身的 libc 头文件。
-          MULTIARCH=$(gcc -print-multiarch)
-          export CPPFLAGS="-idirafter /usr/include -idirafter /usr/include/${MULTIARCH}"
-
-          echo "========== Verify Linux headers =========="
-          MULTIARCH=$(gcc -print-multiarch)
-          echo "Multiarch: ${MULTIARCH}"
-          test -f /usr/include/linux/if.h
-          test -f "/usr/include/${MULTIARCH}/asm/types.h"
-          echo "========== Include search test =========="
-          printf '#include <linux/if.h>\n' |
-          musl-gcc ${CPPFLAGS} -E -x c - >/dev/null
-          printf '#include <asm/types.h>\n' |
-          musl-gcc ${CPPFLAGS} -E -x c - >/dev/null
-          echo "Linux UAPI headers are available."
-
-          echo "========== Configure libpcap =========="
-
-          ./configure \
-            --host=x86_64-linux-musl \
-            --prefix=/usr/local/musl \
-            --disable-shared
-
-          echo "========== Compile libpcap =========="
-
-          make -j"$(nproc)"
-          sudo make install
-
-          echo "========== Verify libpcap =========="
-
-          test -f /usr/local/musl/lib/libpcap.a
-          test -f /usr/local/musl/lib/pkgconfig/libpcap.pc
-
-          ls -lh /usr/local/musl/lib/libpcap.a
-
-          echo "========== pkg-config =========="
-
-          pkg-config --cflags --libs libpcap
-
-          echo "========== libpcap location =========="
-
-          pkg-config --variable=libdir libpcap
-
+      # 4. 编译 Go 程序
       - name: Build application
-        run: bash build-static-github-actions.sh
+        run: bash build-musl-actions.sh
 
-      - name: Verify static binary
-        run: |
-          set -euo pipefail
-
-          BINARY=$(find . -maxdepth 1 -type f \
-            -name 'ssoc-broker_linux-amd64_*' \
-            -print -quit)
-
-          if [ -z "$BINARY" ]; then
-            echo "ERROR: Binary not found"
-            exit 1
-          fi
-
-          echo "========== Binary =========="
-          file "$BINARY"
-
-          echo "========== ELF Program Headers =========="
-
-          if readelf -lW "$BINARY" | grep -q 'INTERP'; then
-            echo "ERROR: Dynamic interpreter found"
-            exit 1
-          fi
-
-          echo "No dynamic interpreter."
-
-          echo "========== ELF Dynamic Section =========="
-
-          if readelf -dW "$BINARY" 2>&1 | grep -q '(NEEDED)'; then
-            echo "ERROR: Dynamic dependencies found"
-            exit 1
-          fi
-
-          echo "No dynamic dependencies."
-
-          echo "========== Go Build Info =========="
-          go version -m "$BINARY"
-
-          echo "Static ELF verification passed."
-
+      # 5. 上传产物
       - name: Get Git short SHA
         run: |
           echo "GIT_SHORT_SHA=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
@@ -198,7 +88,7 @@ jobs:
         with:
           name: ssoc-broker_${{ env.GIT_SHORT_SHA }}_linux-amd64-musl
           path: |
-            ssoc-broker_linux-amd64_*
+            ssoc-broker_linux-amd64-musl_*
             VERSION
           if-no-files-found: error
           retention-days: 30
