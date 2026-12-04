@@ -1,9 +1,11 @@
-name: SSOCv3 静态编译
+
+name: Linux AMD64 Static Build
 
 on:
   workflow_dispatch:
   push:
     branches:
+      - main
       - v3
 
 permissions:
@@ -11,118 +13,116 @@ permissions:
 
 jobs:
   build:
-    name: Linux AMD64 Static Build
+    name: Build Linux AMD64
     runs-on: ubuntu-latest
 
-    # 统一构建环境
+    # 统一管理目标平台和 CGO 编译环境
     env:
       GOOS: linux
       GOARCH: amd64
       GOAMD64: v1
       CGO_ENABLED: 1
 
-      # CGO C 代码使用基础 x86-64 指令集
-      CGO_CFLAGS: "-O2 -march=x86-64 -mtune=generic"
-      CGO_CPPFLAGS: "-march=x86-64 -mtune=generic"
+      CC: musl-gcc
 
-      # libpcap 安装路径
-      CGO_CFLAGS_ALLOW: ".*"
-      CGO_LDFLAGS: "-L/usr/local/lib"
-      CGO_CPPFLAGS_ALLOW: ".*"
+      # C 代码统一以 x86-64 baseline 编译，避免使用 BMI/BMI2
+      CFLAGS: "-O2 -march=x86-64 -mtune=generic -mno-bmi -mno-bmi2"
+      CGO_CFLAGS: "-O2 -march=x86-64 -mtune=generic -mno-bmi -mno-bmi2 -I/usr/local/musl/include"
+      CGO_CPPFLAGS: "-march=x86-64 -mtune=generic -mno-bmi -mno-bmi2 -I/usr/local/musl/include"
+      CGO_LDFLAGS: "-L/usr/local/musl/lib"
+
+      # 让 gopacket/pcap 等使用 pkg-config 的依赖找到 musl 版 libpcap
+      PKG_CONFIG_PATH: "/usr/local/musl/lib/pkgconfig"
 
     steps:
-      # 1. 拉取代码
       - name: Checkout
         uses: actions/checkout@v6
 
-      # 2. 安装系统依赖
-      - name: 安装编译依赖
+      - name: Install build dependencies
         run: |
+          sudo apt-get update
           sudo apt-get install -y \
-            gcc \
-            g++ \
-            make \
+            musl-tools \
             flex \
             bison \
             autoconf \
             automake \
             libtool \
-            libc6-dev
+            pkg-config \
+            binutils \
+            file
 
-      # 3. 安装 Go
-      - name: 安装 Go SDK
+      - name: Setup Go
         uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           check-latest: true
           cache: true
 
-      # 4. 检查构建环境
-      - name: 检查构建环境
+      - name: Verify build environment
         run: |
           echo "========== Go =========="
           go version
           go env GOOS GOARCH GOAMD64 CGO_ENABLED
 
-          echo "========== GCC =========="
-          gcc --version
+          echo "========== Compiler =========="
+          musl-gcc --version
 
-          echo "========== CPU =========="
-          lscpu
+          echo "========== Environment =========="
+          echo "CC=$CC"
+          echo "CFLAGS=$CFLAGS"
+          echo "CGO_CFLAGS=$CGO_CFLAGS"
 
-          if [ "$(go env GOAMD64)" != "v1" ]; then
-            echo "错误：GOAMD64 必须为 v1"
-            exit 1
-          fi
+          test "$(go env GOOS)" = "linux"
+          test "$(go env GOARCH)" = "amd64"
+          test "$(go env GOAMD64)" = "v1"
+          test "$(go env CGO_ENABLED)" = "1"
 
-      # 5. 编译 libpcap
-      - name: 编译 libpcap
+      - name: Build musl libpcap
         run: |
-          wget https://www.tcpdump.org/release/libpcap-1.11.1.tar.gz
+          set -euo pipefail
 
-          tar -xzf libpcap-1.11.1.tar.gz
-          cd libpcap-1.11.1
+          LIBPCAP_VERSION="1.11.1"
 
-          CFLAGS="-O2 -march=x86-64 -mtune=generic" \
-            ./configure \
-              --enable-static \
-              --disable-shared
+          wget -q \
+            "https://www.tcpdump.org/release/libpcap-${LIBPCAP_VERSION}.tar.gz"
+
+          tar -xzf "libpcap-${LIBPCAP_VERSION}.tar.gz"
+          cd "libpcap-${LIBPCAP_VERSION}"
+
+          export CC=musl-gcc
+          export CFLAGS="-O2 -march=x86-64 -mtune=generic -mno-bmi -mno-bmi2"
+
+          ./configure \
+            --host=x86_64-linux-musl \
+            --prefix=/usr/local/musl \
+            --enable-static \
+            --disable-shared
 
           make -j"$(nproc)"
           sudo make install
 
-          sudo ldconfig
-
           echo "========== libpcap =========="
-          ls -lh /usr/local/lib/libpcap.a
-          ls -lh /usr/local/include/pcap.h
+          ls -lh /usr/local/musl/lib/libpcap.a
 
-      # 6. 检查静态库
-      - name: 检查 libpcap
-        run: |
-          test -f /usr/local/lib/libpcap.a
-          test -f /usr/local/include/pcap.h
+          echo "========== pkg-config =========="
+          PKG_CONFIG_PATH=/usr/local/musl/lib/pkgconfig \
+            pkg-config --cflags --libs libpcap
 
-          echo "libpcap 静态库检查通过"
+      - name: Build application
+        run: bash build-static-github-actions.sh
 
-      # 7. 编译 Go 项目
-      - name: 编译 SSOCv3
-        run: |
-          chmod +x ./build-static.sh && ./build-static.sh
-
-      # 9. 获取短哈希
-      - name: 获取短哈希
+      - name: Get Git short SHA
         id: vars
         run: |
           echo "GIT_SHORT_SHA=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
 
-      # 10. 上传构建产物
-      - name: 上传产物
+      - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: ssoc-broker_${{ env.GIT_SHORT_SHA }}_static
+          name: ssoc-broker_${{ env.GIT_SHORT_SHA }}_linux-amd64-musl
           path: |
-            ssoc-broker_*
+            ssoc-broker_linux-amd64_*
             VERSION
-          retention-days: 30
           if-no-files-found: error
+          retention-days: 30
