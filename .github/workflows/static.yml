@@ -1,52 +1,144 @@
-# This workflow will build a golang project
-# For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-go
-
-name: 静态编译
+name: SSOCv3 静态编译
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - main
       - v3
 
+permissions:
+  contents: read
+
 jobs:
-
   build:
+    name: Linux AMD64 Static Build
     runs-on: ubuntu-latest
+
+    # 统一构建环境
+    env:
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: 1
+
+      # CGO C 代码使用基础 x86-64 指令集
+      CGO_CFLAGS: "-O2 -march=x86-64 -mtune=generic"
+      CGO_CPPFLAGS: "-march=x86-64 -mtune=generic"
+
+      # libpcap 安装路径
+      CGO_CFLAGS_ALLOW: ".*"
+      CGO_LDFLAGS: "-L/usr/local/lib"
+      CGO_CPPFLAGS_ALLOW: ".*"
+
     steps:
-      - name: 编译 libpcap
-        run: |
-          wget https://www.tcpdump.org/release/libpcap-1.10.6.tar.gz
-          tar -xzf libpcap-1.10.6.tar.gz
-          cd libpcap-1.10.6
-          ./autogen.sh
-          ./configure --enable-static --disable-shared
-          make -j$(nproc)
-          sudo make install
-
-          # 确保 libpcap.a 存在
-          ls -l /usr/local/lib/libpcap.a
-
-      - name: 拉取代码
+      # 1. 拉取代码
+      - name: Checkout
         uses: actions/checkout@v6
 
+      # 2. 安装系统依赖
+      - name: 安装编译依赖
+        run: |
+          sudo apt-get install -y \
+            gcc \
+            g++ \
+            make \
+            flex \
+            bison \
+            autoconf \
+            automake \
+            libtool \
+            libc6-dev
+
+      # 3. 安装 Go
       - name: 安装 Go SDK
         uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           check-latest: true
+          cache: true
 
-      - name: 编译 linux-amd64
-        run: sh build-static.sh
+      # 4. 检查构建环境
+      - name: 检查构建环境
+        run: |
+          echo "========== Go =========="
+          go version
+          go env GOOS GOARCH GOAMD64 CGO_ENABLED
 
+          echo "========== GCC =========="
+          gcc --version
+
+          echo "========== CPU =========="
+          lscpu
+
+          if [ "$(go env GOAMD64)" != "v1" ]; then
+            echo "错误：GOAMD64 必须为 v1"
+            exit 1
+          fi
+
+      # 5. 编译 libpcap
+      - name: 编译 libpcap
+        run: |
+          wget https://www.tcpdump.org/release/libpcap-1.11.1.tar.gz
+
+          tar -xzf libpcap-1.11.1.tar.gz
+          cd libpcap-1.11.1
+
+          CFLAGS="-O2 -march=x86-64 -mtune=generic" \
+            ./configure \
+              --enable-static \
+              --disable-shared
+
+          make -j"$(nproc)"
+          sudo make install
+
+          sudo ldconfig
+
+          echo "========== libpcap =========="
+          ls -lh /usr/local/lib/libpcap.a
+          ls -lh /usr/local/include/pcap.h
+
+      # 6. 检查静态库
+      - name: 检查 libpcap
+        run: |
+          test -f /usr/local/lib/libpcap.a
+          test -f /usr/local/include/pcap.h
+
+          echo "libpcap 静态库检查通过"
+
+      # 7. 编译 Go 项目
+      - name: 编译 SSOCv3
+        run: |
+          chmod +x ./build.sh
+          ./build.sh
+
+      # 8. 检查编译产物
+      - name: 检查构建产物
+        run: |
+          echo "========== Binary =========="
+
+          BINARY=$(grep '^BINARY_FILE_NAME:' VERSION | cut -d ' ' -f 2)
+
+          file "$BINARY"
+
+          echo "========== Go Build Info =========="
+          go version -m "$BINARY"
+
+          echo "========== SHA256 =========="
+          sha256sum "$BINARY"
+
+      # 9. 获取短哈希
       - name: 获取短哈希
         id: vars
-        run: echo "GIT_SHORT_SHA=$(git rev-parse --short HEAD)" >> $GITHUB_ENV
+        run: |
+          echo "GIT_SHORT_SHA=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
 
+      # 10. 上传构建产物
       - name: 上传产物
         uses: actions/upload-artifact@v7
         with:
-          retention-days: 30
           name: ssoc-broker_${{ env.GIT_SHORT_SHA }}_static
-          path: ssoc-broker_*
+          path: |
+            ssoc-broker_*
+            VERSION
+          retention-days: 30
+          if-no-files-found: error
