@@ -43,6 +43,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             musl-tools \
+            linux-libc-dev \
             flex \
             bison \
             autoconf \
@@ -51,6 +52,8 @@ jobs:
             pkg-config \
             binutils \
             file
+  
+          test -f /usr/include/linux/if.h
 
       - name: Setup Go
         uses: actions/setup-go@v6
@@ -96,7 +99,6 @@ jobs:
           ./configure \
             --host=x86_64-linux-musl \
             --prefix=/usr/local/musl \
-            --enable-static \
             --disable-shared
 
           make -j"$(nproc)"
