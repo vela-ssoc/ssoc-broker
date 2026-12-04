@@ -108,23 +108,7 @@ jobs:
       # 7. 编译 Go 项目
       - name: 编译 SSOCv3
         run: |
-          chmod +x ./build.sh
-          ./build.sh
-
-      # 8. 检查编译产物
-      - name: 检查构建产物
-        run: |
-          echo "========== Binary =========="
-
-          BINARY=$(grep '^BINARY_FILE_NAME:' VERSION | cut -d ' ' -f 2)
-
-          file "$BINARY"
-
-          echo "========== Go Build Info =========="
-          go version -m "$BINARY"
-
-          echo "========== SHA256 =========="
-          sha256sum "$BINARY"
+          chmod +x ./build-static.sh && ./build.sh
 
       # 9. 获取短哈希
       - name: 获取短哈希
