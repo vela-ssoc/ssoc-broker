@@ -105,15 +105,19 @@ jobs:
 
           # Linux UAPI 头文件路径。
           # 使用 -idirafter，避免覆盖 musl 自身的 libc 头文件。
-          export CPPFLAGS="-idirafter /usr/include"
+          MULTIARCH=$(gcc -print-multiarch)
+          export CPPFLAGS="-idirafter /usr/include -idirafter /usr/include/${MULTIARCH}"
 
           echo "========== Verify Linux headers =========="
-
+          MULTIARCH=$(gcc -print-multiarch)
+          echo "Multiarch: ${MULTIARCH}"
           test -f /usr/include/linux/if.h
-
-          printf '#include <linux/if.h>\n' \
-            | musl-gcc ${CPPFLAGS} -E -x c - >/dev/null
-
+          test -f "/usr/include/${MULTIARCH}/asm/types.h"
+          echo "========== Include search test =========="
+          printf '#include <linux/if.h>\n' |
+          musl-gcc ${CPPFLAGS} -E -x c - >/dev/null
+          printf '#include <asm/types.h>\n' |
+          musl-gcc ${CPPFLAGS} -E -x c - >/dev/null
           echo "Linux UAPI headers are available."
 
           echo "========== Configure libpcap =========="
