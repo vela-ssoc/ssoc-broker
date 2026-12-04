@@ -108,7 +108,7 @@ jobs:
       # 7. 编译 Go 项目
       - name: 编译 SSOCv3
         run: |
-          chmod +x ./build-static.sh && ./build.sh
+          chmod +x ./build-static.sh && ./build-static.sh
 
       # 9. 获取短哈希
       - name: 获取短哈希
