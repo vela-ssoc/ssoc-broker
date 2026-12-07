@@ -1,4 +1,4 @@
-name: Linux AMD64 Static Build
+name: Linux Static Build
 
 on:
   workflow_dispatch:
@@ -12,8 +12,20 @@ permissions:
 
 jobs:
   build:
-    name: Build Linux AMD64
+    name: Build Linux ${{ matrix.arch }}
     runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - amd64
+          - arm64
+
+    env:
+      CGO_ENABLED: 0
+      GOOS: linux
+      GOARCH: ${{ matrix.arch }}
 
     steps:
       - name: Checkout
@@ -39,9 +51,9 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: ssoc-broker_${{ steps.meta.outputs.short_sha }}
+          name: ssoc-broker_linux-${{ matrix.arch }}_${{ steps.meta.outputs.short_sha }}
           path: |
-            ssoc-broker_linux-amd64*
+            ssoc-broker_linux-${{ matrix.arch }}*
             VERSION
           if-no-files-found: error
           retention-days: 30
