@@ -11,12 +11,12 @@ require (
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/vela-ssoc/ssoc-common v0.0.0-20260630031758-ca3d1c79208c
-	github.com/vela-ssoc/ssoc-common-mb v0.0.0-20261207012355-43b3c5d1fe83
-	github.com/vela-ssoc/vela-tunnel v0.0.0-20261117070154-465754a5544b
+	github.com/vela-ssoc/ssoc-common-mb v0.0.0-20261209070538-23f4843057e4
+	github.com/vela-ssoc/vela-tunnel v0.0.0-20261209064428-2fd41f016ca0
 	github.com/xgfone/ship/v5 v5.3.2
 	github.com/yeka/zip v0.0.0-20231116150916-03d6312748a9
 	go.mongodb.org/mongo-driver/v2 v2.10.1
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 	golang.org/x/time v0.16.0
 	gorm.io/gen v0.3.29
 	gorm.io/gorm v1.31.2
@@ -55,7 +55,8 @@ require (
 	github.com/xdg-go/scram v1.4.0 // indirect
 	github.com/xdg-go/stringprep v1.0.5 // indirect
 	github.com/xmx/opengauss v0.0.0-20260824065417-bdbc272b64b5 // indirect
-	github.com/xtaci/smux v1.5.62 // indirect
+	github.com/xtaci/smux v1.5.63 // indirect
+	github.com/xtaci/xlib-go v1.0.7 // indirect
 	github.com/youmark/pkcs8 v0.0.0-20240726163527-a2c0da244d78 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
 	go.uber.org/atomic v1.12.0 // indirect
