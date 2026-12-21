@@ -25,14 +25,14 @@ func (at *AgentTask) RegisterHTTP(g shipx.RouteGroup) error {
 }
 
 func (at *AgentTask) resync(c *ship.Context) error {
-	var param request.Int64IDs
+	var param request.ObjectIDs
 	if err := c.Bind(&param); err != nil {
 		return err
 	}
 	ctx := c.Request().Context()
 
 	var errs []error
-	for _, id := range param.ID {
+	for _, id := range param.OIDs() {
 		err1 := at.cli.ResyncTasks(ctx, id, 3)
 		errs = append(errs, err1)
 	}

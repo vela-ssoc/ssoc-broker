@@ -1,4 +1,4 @@
-package muxacct
+package muxauth
 
 import (
 	"log/slog"

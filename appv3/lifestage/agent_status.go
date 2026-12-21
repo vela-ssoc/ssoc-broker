@@ -5,9 +5,10 @@ import (
 	"log/slog"
 
 	"github.com/vela-ssoc/ssoc-broker/muxtunnel/brokclient"
-	modelv1 "github.com/vela-ssoc/ssoc-common-mb/dal/model"
+	"github.com/vela-ssoc/ssoc-common-mb/datalayer/model"
 	"github.com/vela-ssoc/ssoc-common-mb/datalayer/polydb"
 	"github.com/vela-ssoc/ssoc-common-mb/lifecycle"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func NewAgentStatus(mux brokclient.Muxer, pdb polydb.Sourcer, log *slog.Logger) lifecycle.Stage {
@@ -28,13 +29,11 @@ type agentStatus struct {
 func (as *agentStatus) updateAllOffline(ctx context.Context) error {
 	cfg := as.mux.Config()
 
-	rdb := as.pdb.RDB()
-	tbl := rdb.Minion
-	dao := tbl.WithContext(ctx)
-
-	slug, online, offline := cfg.Slug, uint8(modelv1.MSOnline), uint8(modelv1.MSOffline)
-	_, err := dao.Where(tbl.BrokerSlug.Eq(slug), tbl.Status.Eq(online)).
-		UpdateColumnSimple(tbl.Status.Value(offline))
+	db := as.pdb.MDB()
+	coll := db.Agent()
+	filter := bson.M{"broker.slug": cfg.Slug, "status": model.AgentStatusOnline}
+	update := bson.M{"$set": bson.M{"status": model.AgentStatusOffline}}
+	_, err := coll.UpdateMany(ctx, filter, update)
 
 	return err
 }

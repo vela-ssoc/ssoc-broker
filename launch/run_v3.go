@@ -22,7 +22,7 @@ import (
 	"github.com/vela-ssoc/ssoc-broker/cronfunc"
 	"github.com/vela-ssoc/ssoc-broker/muxtunnel/apiclient"
 	"github.com/vela-ssoc/ssoc-broker/muxtunnel/brokclient"
-	"github.com/vela-ssoc/ssoc-broker/muxtunnel/muxacct"
+	"github.com/vela-ssoc/ssoc-broker/muxtunnel/muxauth"
 	"github.com/vela-ssoc/ssoc-common-mb/bininfo"
 	"github.com/vela-ssoc/ssoc-common-mb/crontab"
 	"github.com/vela-ssoc/ssoc-common-mb/dal/gridfs"
@@ -156,12 +156,12 @@ func Exec(ctx context.Context, boot config.BootConfig) error {
 	agtaskcli := agentask.NewClient(apicli, pdb, log)
 	agentConnEvent := service.NewAgentConnectEvent(agtaskcli, pool, log)
 
-	acctopts := muxacct.Options{
+	authopts := muxauth.Options{
 		Event:      agentConnEvent,
 		Validate:   valid.Validate,
 		PerTimeout: 20 * time.Second,
 	}
-	muxsrv := muxacct.NewServer(pdb, mux, hub, agentMUX, log, acctopts)
+	muxsrv := muxauth.NewServer(pdb, mux, hub, agentMUX, log, authopts)
 
 	crtsrc := service.NewCertificate(pdb)
 	tlspool := tlscert.NewMatch(crtsrc, log)

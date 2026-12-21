@@ -1,9 +1,8 @@
-package muxacct
+package muxauth
 
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,14 +13,12 @@ import (
 	"strings"
 	"time"
 
-	model2 "github.com/vela-ssoc/ssoc-common-mb/dal/model"
-	"github.com/vela-ssoc/ssoc-common-mb/dal/query"
 	"github.com/vela-ssoc/ssoc-common-mb/datalayer/model"
 	"github.com/vela-ssoc/ssoc-common-mb/muxproto"
 	velasmux "github.com/vela-ssoc/vela-tunnel/legacy/smux"
 	"github.com/vela-ssoc/vela-tunnel/muxconn"
-	"gorm.io/gen"
-	"gorm.io/gorm"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 func (srv *Server) AcceptTCP(w http.ResponseWriter, r *http.Request) error {
@@ -75,24 +72,24 @@ func (srv *Server) authenticationV1(w http.ResponseWriter, r *http.Request, sess
 	sess.Ident = ident
 
 	// TODO 限流器检查
-	minion, err := srv.findOrCreateByInetV1(sess)
+	agent, err := srv.findOrCreateByInetV1(sess)
 	if err != nil {
 		_ = srv.writeErrorV1(conn, r, http.StatusBadRequest, err)
 		return nil, err
 	}
-	if minion.Status == model2.MSOnline {
+	if agent.Status == model.AgentStatusOnline {
 		err = errors.New("节点已经在线了（数据库检查）")
 		// _ = srv.writeErrorV1(conn, r, http.StatusConflict, err) 避免再次生成机器码
 		_ = srv.writeErrorV1(conn, r, http.StatusForbidden, err)
 		srv.log.Error("节点重复上线", "ident", ident, "err", err)
 		return nil, err
-	} else if minion.Status == model2.MSDelete {
+	} else if agent.Status == model.AgentStatusDeleted {
 		err = errors.New("节点已被标记删除")
 		_ = srv.writeErrorV1(conn, r, http.StatusForbidden, err)
 		srv.log.Error("节点已被标记删除", "ident", ident, "err", err)
 		return nil, err
 	}
-	sess.Minion = minion
+	sess.Agent = agent
 
 	velacfg := velasmux.DefaultConfig()
 	if ident.Keepalive {
@@ -108,13 +105,14 @@ func (srv *Server) authenticationV1(w http.ResponseWriter, r *http.Request, sess
 	}
 
 	info := muxproto.NodeInfo{
-		IDV1:    minion.ID,
+		ID:      agent.ID,
+		IDV1:    agent.IDV1,
 		Inet:    ident.Inet,
 		GOOS:    ident.GOOS,
 		GOARCH:  ident.Arch,
 		Version: ident.Semver,
 	}
-	host := strconv.Itoa(int(minion.ID))
+	host := agent.ID.Hex()
 	node := srv.hub.Put(host, mux, info)
 	if node == nil {
 		err = errors.New("节点已经在线了（连接池检查）")
@@ -131,20 +129,20 @@ func (srv *Server) authenticationV1(w http.ResponseWriter, r *http.Request, sess
 	}
 
 	// 回写成功报文
-	iss := IssueV1{ID: minion.ID}
+	iss := IssueV1{ID: agent.IDV1}
 	err = srv.writeSuccessV1(conn, r, iss)
 	if err == nil {
 		// 刷新标签状态
-		_ = srv.updateTagsV1(minion, ident)
+		_ = srv.updateTagsV1(agent, ident)
 
 		srv.log.Info("节点上线验证成功", "ident", ident)
 		return node, nil
 	}
 
 	// 撤回下线状态
-	if ret, err1 := srv.rollbackOfflineV1(minion.ID); err1 != nil {
+	if ret, err1 := srv.rollbackOfflineV1(agent.ID); err1 != nil {
 		srv.log.Error("回滚节点上线状态出错", "ident", ident, "err", err)
-	} else if ret.RowsAffected == 0 {
+	} else if ret == 0 {
 		srv.log.Error("回滚节点上线状态异常（无任何修改）", "ident", ident)
 	}
 	srv.hub.Del(host) // 连接池回滚
@@ -152,39 +150,41 @@ func (srv *Server) authenticationV1(w http.ResponseWriter, r *http.Request, sess
 	return nil, err
 }
 
-func (srv *Server) findOrCreateByInetV1(sess *sessionDataV1) (*model2.Minion, error) {
+func (srv *Server) findOrCreateByInetV1(sess *sessionDataV1) (*model.Agent, error) {
 	ctx, cancel := srv.perContext()
 	defer cancel()
 
 	ident, now := sess.Ident, sess.ConnectedAt
 	inet, machineID := ident.Inet, ident.MachineID
-	tbl := srv.pdb.RDB().Minion
-	dao := tbl.WithContext(ctx)
+	coll := srv.pdb.MDB().Agent()
 
-	var conds []gen.Condition
+	filter := bson.M{"machine_id": machineID}
 	if machineID == "" {
-		conds = []gen.Condition{tbl.Inet.Eq(inet), tbl.MachineID.Eq("")}
-	} else {
-		conds = []gen.Condition{tbl.MachineID.Eq(machineID)}
+		// 低版本探针没有机器码，退化为按出口 IP 匹配。
+		filter = bson.M{"machine_id": "", "tunnel_stat.inet": inet}
 	}
 
-	dat, err := dao.Where(conds...).First()
+	dat, err := coll.FindOne(ctx, filter)
 	if err == nil {
 		return dat, nil
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+	} else if !errors.Is(err, mongo.ErrNoDocuments) {
 		srv.log.Error("查询探针节点错误", "ident", ident, "err", err)
 		return nil, err
 	}
 
-	doc := &model2.Minion{
-		MachineID:   ident.MachineID,
-		Inet:        ident.Inet,
-		Status:      model2.MSOffline,
+	oid := bson.NewObjectID()
+	doc := &model.Agent{
+		ID:          oid,
+		IDV1:        model.ObjectIDToInt64(oid),
+		MachineID:   machineID,
+		Status:      model.AgentStatusOffline,
+		Unload:      ident.Unload,
+		TunnelStat:  &model.TunnelStat{Inet: inet},
 		HeartbeatAt: now,
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
-	if err = dao.Create(doc); err != nil {
+	if _, err = coll.InsertOne(ctx, doc); err != nil {
 		srv.log.Error("数据库新建探针节点错误", "ident", ident, "err", err)
 		return nil, err
 	}
@@ -197,31 +197,44 @@ func (srv *Server) updateOnlineV1(sess *sessionDataV1) error {
 	ctx, cancel := srv.perContext()
 	defer cancel()
 
-	tbl := srv.pdb.RDB().Minion
-	dao := tbl.WithContext(ctx)
-
-	id, ident := sess.Minion.ID, sess.Ident
+	agent, ident := sess.Agent, sess.Ident
 	bcfg := sess.BrokerConfigParams
-	info, err := dao.Where(tbl.ID.Eq(id), tbl.Status.Eq(uint8(model2.MSOffline))).
-		UpdateSimple(
-			tbl.Status.Value(uint8(model2.MSOnline)),
-			tbl.Inet.Value(ident.Inet),
-			tbl.MAC.Value(ident.MAC),
-			tbl.Goos.Value(ident.GOOS),
-			tbl.Arch.Value(ident.Arch),
-			tbl.Edition.Value(ident.Semver),
-			tbl.Unstable.Value(ident.Unstable),
-			tbl.Customized.Value(ident.Customized),
-			tbl.Uptime.Value(sql.NullTime{Time: sess.ConnectedAt, Valid: true}),
-			tbl.BrokerID.Value(bcfg.IDV1),
-			tbl.BrokerName.Value(bcfg.Name),
-			tbl.BrokerSlug.Value(bcfg.Slug),
-		)
+	now := time.Now()
+
+	update := bson.M{"$set": bson.M{
+		"status":                   model.AgentStatusOnline,
+		"tunnel_stat.inet":         ident.Inet,
+		"tunnel_stat.connected_at": sess.ConnectedAt,
+		"execute_stat": model.ExecuteStat{
+			GOOS:       ident.GOOS,
+			GOARCH:     ident.Arch,
+			Version:    ident.Semver,
+			Unstable:   ident.Unstable,
+			Customized: ident.Customized,
+			PID:        ident.PID,
+			Args:       ident.Args,
+			Hostname:   ident.Hostname,
+			Workdir:    ident.Workdir,
+			Executable: ident.Executable,
+		},
+		"broker": &model.BrokerEndpoint{
+			ID:   bcfg.ID,
+			IDV1: bcfg.IDV1,
+			Slug: bcfg.Slug,
+			Name: bcfg.Name,
+		},
+		"heartbeat_at": now,
+		"updated_at":   now,
+	}}
+
+	coll := srv.pdb.MDB().Agent()
+	res, err := coll.UpdateOne(ctx,
+		bson.M{"_id": agent.ID, "status": model.AgentStatusOffline}, update)
 	if err != nil {
 		srv.log.Error("修改节点上线失败", "ident", ident, "err", err)
 		return err
-	} else if info.RowsAffected == 0 {
-		err = errors.New("修改节点上线失败（没有修改任何数据）")
+	} else if res.MatchedCount == 0 {
+		err = errors.New("修改节点上线失败（没有匹配到离线节点）")
 		srv.log.Error("修改节点上线失败", "ident", ident, "err", err)
 		return err
 	}
@@ -229,34 +242,43 @@ func (srv *Server) updateOnlineV1(sess *sessionDataV1) error {
 	return nil
 }
 
-func (srv *Server) updateTagsV1(minion *model2.Minion, ident IdentV1) error {
+func (srv *Server) updateTagsV1(agent *model.Agent, ident IdentV1) error {
 	ctx, cancel := srv.perContext()
 	defer cancel()
 
-	qry := srv.pdb.RDB()
-	id, inet := minion.ID, minion.Inet
+	names := []string{ident.Inet, ident.GOOS, ident.Arch}
+	tags := rebuildBuiltinTags(agent.Tags, names)
 
-	return qry.Transaction(func(tx *query.Query) error {
-		const kind = model2.TkLifelong
-		tags := model2.MinionTags{
-			&model2.MinionTag{MinionID: id, Tag: inet, Kind: kind},
-		}
-		if goos := ident.GOOS; goos != "" {
-			tags = append(tags, &model2.MinionTag{MinionID: id, Tag: goos, Kind: kind})
-		}
-		if arch := ident.Arch; arch != "" {
-			tags = append(tags, &model2.MinionTag{MinionID: id, Tag: arch, Kind: kind})
-		}
+	coll := srv.pdb.MDB().Agent()
+	_, err := coll.UpdateByID(ctx, agent.ID, bson.M{"$set": bson.M{"tags": tags}})
 
-		minionTagTbl := tx.MinionTag
-		dao := minionTagTbl.WithContext(ctx)
-		// 1. 删除所有的内置标签
-		_, _ = dao.Where(minionTagTbl.MinionID.Eq(id), minionTagTbl.Kind.Eq(int8(kind))).Delete()
-		// 2. 插入新的内置标签
-		_ = dao.Create(tags...)
+	return err
+}
 
-		return nil
-	})
+// rebuildBuiltinTags 保留人工标签与程序上报标签，并用 names 重建内置标签。
+func rebuildBuiltinTags(tags model.AgentTags, names []string) model.AgentTags {
+	ret := make(model.AgentTags, 0, len(tags)+len(names))
+	seen := make(map[string]struct{}, len(names))
+
+	for _, tag := range tags {
+		if tag.Type == model.AgentTagBuiltin {
+			continue
+		}
+		ret = append(ret, tag)
+	}
+
+	for _, name := range names {
+		if name == "" {
+			continue
+		}
+		if _, ok := seen[name]; ok {
+			continue
+		}
+		seen[name] = struct{}{}
+		ret = append(ret, model.AgentTag{Type: model.AgentTagBuiltin, Name: name})
+	}
+
+	return ret
 }
 
 func (srv *Server) disconnectedV1(node muxproto.Node, sess *sessionDataV1) {
@@ -271,17 +293,20 @@ func (srv *Server) disconnectedV1(node muxproto.Node, sess *sessionDataV1) {
 	ctx, cancel := srv.perContext()
 	defer cancel()
 
-	tbl := srv.pdb.RDB().Minion
-	dao := tbl.WithContext(ctx)
-
-	mid := sess.Minion.ID
-	ret, err := dao.Where(tbl.ID.Eq(mid), tbl.Status.Eq(uint8(model2.MSOnline))).UpdateSimple(
-		tbl.Status.Value(uint8(model2.MSOffline)),
+	agent := sess.Agent
+	coll := srv.pdb.MDB().Agent()
+	res, err := coll.UpdateOne(ctx,
+		bson.M{"_id": agent.ID, "status": model.AgentStatusOnline},
+		bson.M{"$set": bson.M{
+			"status":        model.AgentStatusOffline,
+			"disconnect_at": sess.DisconnectedAt,
+			"updated_at":    sess.DisconnectedAt,
+		}},
 	)
 	if err != nil {
 		srv.log.Info("修改节点下线状态出错", "ident", ident, "err", err)
-	} else if ret.RowsAffected == 0 {
-		srv.log.Info("修改节点下线状态出错（没有修改任何数据）", "ident", ident)
+	} else if res.MatchedCount == 0 {
+		srv.log.Info("修改节点下线状态出错（没有匹配到在线节点）", "ident", ident)
 	}
 
 	{
@@ -294,7 +319,7 @@ func (srv *Server) disconnectedV1(node muxproto.Node, sess *sessionDataV1) {
 		tx, rx := mux.Traffic() // RX/TX 互换
 
 		his := &model.AgentConnectHistory{
-			AgentIDV1: mid,
+			AgentIDV1: agent.IDV1,
 			ExecuteStat: model.ExecuteStat{
 				GOOS:       ident.GOOS,
 				GOARCH:     ident.Arch,
@@ -331,20 +356,27 @@ func (srv *Server) disconnectedV1(node muxproto.Node, sess *sessionDataV1) {
 		ctx1, cancel1 := srv.perContext()
 		defer cancel1()
 
-		coll := srv.pdb.MDB().AgentConnectHistory()
-		_, _ = coll.InsertOne(ctx1, his)
+		_, _ = srv.pdb.MDB().AgentConnectHistory().InsertOne(ctx1, his)
 	}
 }
 
-func (srv *Server) rollbackOfflineV1(id int64) (gen.ResultInfo, error) {
+func (srv *Server) rollbackOfflineV1(id bson.ObjectID) (int64, error) {
 	ctx, cancel := srv.perContext()
 	defer cancel()
 
-	tbl := srv.pdb.RDB().Minion
-	dao := tbl.WithContext(ctx)
+	coll := srv.pdb.MDB().Agent()
+	res, err := coll.UpdateOne(ctx,
+		bson.M{"_id": id, "status": model.AgentStatusOnline},
+		bson.M{"$set": bson.M{
+			"status":     model.AgentStatusOffline,
+			"updated_at": time.Now(),
+		}},
+	)
+	if err != nil {
+		return 0, err
+	}
 
-	return dao.Where(tbl.ID.Eq(id), tbl.Status.Eq(uint8(model2.MSOnline))).
-		UpdateSimple(tbl.Status.Value(uint8(model2.MSOffline)))
+	return res.MatchedCount, nil
 }
 
 func (srv *Server) validateIdentV1(ident IdentV1) error {

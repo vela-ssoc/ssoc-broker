@@ -28,12 +28,12 @@ func (bs *AgentStream) RegisterHTTP(g shipx.RouteGroup) error {
 }
 
 func (bs *AgentStream) substreams(c *ship.Context) error {
-	var param request.Int64ID
+	var param request.ObjectID
 	if err := c.BindQuery(&param); err != nil {
 		return err
 	}
 
-	subs, _ := bs.svc.Substreams(param.ID)
+	subs, _ := bs.svc.Substreams(param.OID())
 
 	var dats []response.AgentSubstream
 	for _, sub := range subs {
@@ -58,7 +58,7 @@ func (bs *AgentStream) kill(c *ship.Context) error {
 	}
 
 	var err error
-	subs, _ := bs.svc.Substreams(param.ID)
+	subs, _ := bs.svc.Substreams(param.OID())
 	for _, sub := range subs {
 		ss := sub.Stats()
 		if ss.ID == param.StreamID {
@@ -71,11 +71,11 @@ func (bs *AgentStream) kill(c *ship.Context) error {
 }
 
 func (bs *AgentStream) close(c *ship.Context) error {
-	var param request.Int64ID
+	var param request.ObjectID
 	if err := c.BindQuery(&param); err != nil {
 		return err
 	}
 	ctx := c.Request().Context()
 
-	return bs.svc.Close(ctx, param.ID)
+	return bs.svc.Close(ctx, param.OID())
 }

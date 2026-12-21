@@ -33,8 +33,6 @@ func (ace *AgentConnectEvent) onConnected(node muxproto.Node) func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
 
-		idv1 := node.Info().IDV1
-		_ = ace.cli.PushStartup(ctx, idv1)
-		_ = ace.cli.ResyncTasks(ctx, idv1, 3)
+		_ = ace.cli.ResyncTasks(ctx, node.Info().ID, 3)
 	}
 }
