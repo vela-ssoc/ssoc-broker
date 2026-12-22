@@ -11,7 +11,7 @@ require (
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/vela-ssoc/ssoc-common v0.0.0-20260630031758-ca3d1c79208c
-	github.com/vela-ssoc/ssoc-common-mb v0.0.0-20261221015002-d6e3d9c2b006
+	github.com/vela-ssoc/ssoc-common-mb v0.0.0-20261222100326-19279e544021
 	github.com/vela-ssoc/vela-tunnel v0.0.0-20261209064428-2fd41f016ca0
 	github.com/xgfone/ship/v5 v5.3.2
 	github.com/yeka/zip v0.0.0-20231116150916-03d6312748a9

@@ -136,8 +136,8 @@ github.com/valyala/histogram v1.2.0 h1:wyYGAZZt3CpwUiIb9AU/Zbllg1llXyrtApRS815OL
 github.com/valyala/histogram v1.2.0/go.mod h1:Hb4kBwb4UxsaNbbbh+RRz8ZR6pdodR57tzWUS3BUzXY=
 github.com/vela-ssoc/ssoc-common v0.0.0-20260630031758-ca3d1c79208c h1:GSMgW4FBObW+4HsE1imoTmYPpARGLqevpKYa985TrpE=
 github.com/vela-ssoc/ssoc-common v0.0.0-20260630031758-ca3d1c79208c/go.mod h1:MnEJwYwWAxn9jpYhC4rDNvqvnzrrRQPpkwMDgX8Mtlc=
-github.com/vela-ssoc/ssoc-common-mb v0.0.0-20261221015002-d6e3d9c2b006 h1:2wbnIJEu4zOTGTZWHRffyIpqsX2MO4kMlnNzZGuckKw=
-github.com/vela-ssoc/ssoc-common-mb v0.0.0-20261221015002-d6e3d9c2b006/go.mod h1:aWofXe0Xza/HQf0cX60EwrG57tDGUmrYSmgPK77xB/g=
+github.com/vela-ssoc/ssoc-common-mb v0.0.0-20261222100326-19279e544021 h1:fsHC8n/2VVMQq/hEizPcXsQCUIZMTZNnJ8fY0txYOWM=
+github.com/vela-ssoc/ssoc-common-mb v0.0.0-20261222100326-19279e544021/go.mod h1:z064/H+EB2/q1UUzR/XgQ8J0jjGp6nnbaDhLe6pAEEs=
 github.com/vela-ssoc/vela-tunnel v0.0.0-20261209064428-2fd41f016ca0 h1:tzksKGsXV67E4i4JOBWpts0ApdHAQPB3Y3IY+8a/4UM=
 github.com/vela-ssoc/vela-tunnel v0.0.0-20261209064428-2fd41f016ca0/go.mod h1:Ex3DjFQBlPntFNYv+rcr25ME/jJ4oXDWbMOF3SMUeOs=
 github.com/xdg-go/scram v1.4.1 h1:x3qp/I7hXBlbgMTMqgHMukqCCx9SQvZ8nMJt9DImeAs=
