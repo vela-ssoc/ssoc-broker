@@ -218,10 +218,10 @@ func (srv *Server) updateOnlineV1(sess *sessionDataV1) error {
 			Executable: ident.Executable,
 		},
 		"broker": &model.BrokerEndpoint{
-			ID:   bcfg.ID,
-			IDV1: bcfg.IDV1,
-			Slug: bcfg.Slug,
-			Name: bcfg.Name,
+			ID:    bcfg.ID,
+			IDV1:  bcfg.IDV1,
+			Ident: bcfg.Ident,
+			Name:  bcfg.Name,
 		},
 		"heartbeat_at": now,
 		"updated_at":   now,
@@ -319,7 +319,8 @@ func (srv *Server) disconnectedV1(node muxproto.Node, sess *sessionDataV1) {
 		tx, rx := mux.Traffic() // RX/TX 互换
 
 		his := &model.AgentConnectHistory{
-			AgentIDV1: agent.IDV1,
+			TargetID:   agent.ID,
+			TargetIDV1: agent.IDV1,
 			ExecuteStat: model.ExecuteStat{
 				GOOS:       ident.GOOS,
 				GOARCH:     ident.Arch,
@@ -344,10 +345,10 @@ func (srv *Server) disconnectedV1(node muxproto.Node, sess *sessionDataV1) {
 				TransmitBytes: tx,
 			},
 			Broker: model.BrokerEndpoint{
-				ID:   bcfg.ID,
-				IDV1: bcfg.IDV1,
-				Slug: bcfg.Slug,
-				Name: bcfg.Name,
+				ID:    bcfg.ID,
+				IDV1:  bcfg.IDV1,
+				Ident: bcfg.Ident,
+				Name:  bcfg.Name,
 			},
 			Seconds:        sec,
 			DisconnectedAt: disconnAt,

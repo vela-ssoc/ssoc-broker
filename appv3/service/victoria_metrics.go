@@ -27,7 +27,7 @@ func NewVictoriaMetrics(db polydb.Sourcer, cfg model.BrokerConfigParams, log *sl
 	vmc := &VictoriaMetrics{
 		db:    db,
 		log:   log,
-		label: `appname="ssoc-broker",instance=` + strconv.Quote(cfg.Slug), // 固定 Label
+		label: `appname="ssoc-broker",instance=` + strconv.Quote(cfg.Ident), // 固定 Label
 	}
 	vmc.mem = memcache.NewTTL(time.Minute, vmc.Get)
 

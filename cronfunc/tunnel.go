@@ -35,7 +35,7 @@ func (tnl *TunnelStat) Execute(ctx context.Context) error {
 	rx, tx := tnl.mux.Traffic()
 	cumulative, active := tnl.mux.NumStreams()
 
-	filter := bson.M{"slug": cfg.Slug, "status": true}
+	filter := bson.M{"ident": cfg.Ident, "status": true}
 	update := bson.M{"$set": bson.M{
 		"active_streams":             active,
 		"tunnel_stat.cumulative":     cumulative,

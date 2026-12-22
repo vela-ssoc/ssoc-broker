@@ -31,7 +31,7 @@ func (as *agentStatus) updateAllOffline(ctx context.Context) error {
 
 	db := as.pdb.MDB()
 	coll := db.Agent()
-	filter := bson.M{"broker.slug": cfg.Slug, "status": model.AgentStatusOnline}
+	filter := bson.M{"broker.ident": cfg.Ident, "status": model.AgentStatusOnline}
 	update := bson.M{"$set": bson.M{"status": model.AgentStatusOffline}}
 	_, err := coll.UpdateMany(ctx, filter, update)
 
